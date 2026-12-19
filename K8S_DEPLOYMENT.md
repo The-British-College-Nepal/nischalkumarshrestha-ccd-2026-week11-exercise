@@ -2,17 +2,17 @@
 
 Fill out every field below after deploying `ccd-cloud-deployment` (3 replicas) on **minikube** and/or **AWS EKS**, testing self-healing, and cleaning up the cluster.
 
-- **Student Name:** TODO
-- **Student ID:** TODO
-- **Cluster Type Used:** TODO (minikube / AWS EKS)
-- **Container Image Built:** TODO (e.g., <username>/ccd-k8s-app:v1)
-- **Pods Running (`kubectl get pods`):** TODO (paste 3/3 Running output)
-- **Self-Healing Verified (`kubectl delete pod`):** TODO (describe replacement pod created)
-- **Cleanup Confirmed (`minikube stop` / `eksctl delete cluster`):** TODO (Yes/No)
+- **Student Name:** Nischal Kumar Shrestha
+- **Student ID:** c7576168
+- **Cluster Type Used:** minikube (v1.39.0 with Docker driver, Kubernetes v1.37.0)
+- **Container Image Built:** `ccd-k8s-app:v1` (loaded into minikube via `minikube image load ccd-k8s-app:v1`)
+- **Pods Running (`kubectl get pods`):** 3/3 `1/1 Running` (`ccd-cloud-deployment-5975cfbd55-9m5x5`, `ccd-cloud-deployment-5975cfbd55-gcgjt`, `ccd-cloud-deployment-5975cfbd55-tcr8m`) behind `ccd-cloud-service` (`LoadBalancer`, `10.109.149.47`, `80:30130/TCP`)
+- **Self-Healing Verified (`kubectl delete pod`):** Deleted `ccd-cloud-deployment-5975cfbd55-9m5x5`; the ReplicaSet controller immediately created replacement pod `ccd-cloud-deployment-5975cfbd55-fgdqd` (`0/1 Running` at 2s), which reached `1/1 Running` within 7s to restore 3/3 Ready pods (`fgdqd`, `gcgjt`, `tcr8m`).
+- **Cleanup Confirmed (`minikube stop` / `eksctl delete cluster`):** Yes (`minikube stop` powered off node `minikube`; `minikube status` reported `host: Stopped`, `kubelet: Stopped`, `apiserver: Stopped`, `kubeconfig: Stopped`; no AWS EKS cluster was provisioned).
 
 ## Reflection & Observations
-1. TODO: Explain the difference between a Docker container (`docker run`) and a Kubernetes `Deployment` with `replicas: 3`.
-2. TODO: Explain why `livenessProbe` and `readinessProbe` target `/health` on port `8000`.
-3. TODO: Describe what happened to the pod hostname on `/` when you refreshed or deleted a pod.
-4. TODO: Compare local `minikube` vs. managed **AWS EKS** (CaaS) for cost and operational management.
-5. TODO: Confirm how you verified cluster cleanup so no AWS EKS charges remain.
+1. **Docker Container (`docker run`) vs. Kubernetes `Deployment` (`replicas: 3`):** Running `docker run --rm -d -p 8000:8000 --name k8s-local-test ccd-k8s-app:v1` launches a single container instance on one Docker host with no automatic replication, load balancing, or recovery if the container crashes. A Kubernetes `Deployment` (`ccd-cloud-deployment`) maintains a desired state of 3 replicas via a ReplicaSet controller, spreads traffic across healthy pods through the `ccd-cloud-service` `Service` (`port: 80` -> `targetPort: 8000`), enforces CPU/memory `requests` and `limits`, and automatically recreates failed or deleted pods.
+2. **Why `livenessProbe` and `readinessProbe` Target `/health` on Port `8000`:** In `app/main.py`, `@app.get("/health")` returns `{"status": "ok", "pod": socket.gethostname()}` on container port `8000`. The `readinessProbe` ensures Kubernetes only routes `ccd-cloud-service` traffic to a pod once Uvicorn is listening and `/health` succeeds (preventing 502/connection errors during startup, e.g., while `fgdqd` was `0/1 Running` at 2s). The `livenessProbe` monitors whether the FastAPI process is still responsive so kubelet can restart a hung container automatically.
+3. **Pod Hostname Behavior on `/` During Refresh and Pod Deletion:** Requests to `http://10.109.149.47/` returned different pod hostnames (`ccd-cloud-deployment-5975cfbd55-9m5x5`, `ccd-cloud-deployment-5975cfbd55-tcr8m`, `ccd-cloud-deployment-5975cfbd55-gcgjt`) as the Service load-balanced connections across the 3 replicas. After deleting `ccd-cloud-deployment-5975cfbd55-9m5x5`, traffic continued seamlessly via the remaining healthy pods (`gcgjt`, `tcr8m`) and soon began hitting the newly created replacement pod `ccd-cloud-deployment-5975cfbd55-fgdqd`.
+4. **Local `minikube` vs. Managed AWS EKS (CaaS):** Local `minikube` runs a single-node Kubernetes cluster inside Docker Desktop at zero cloud cost, making it ideal for developing and validating manifests, probes, and self-healing locally. Managed AWS EKS provisions a multi-node, highly available control plane and EC2 worker nodes with cloud LoadBalancers, IAM integration, and external internet accessibility, but incurs hourly control-plane (~$0.10/hour) and EC2 compute costs outside the AWS Free Tier.
+5. **Cluster Cleanup Verification:** Executed `minikube stop`, which powered off the `minikube` node, and confirmed with `minikube status` that `host`, `kubelet`, `apiserver`, and `kubeconfig` all report `Stopped`. Because only local `minikube` was used (no `eksctl create cluster` was executed), zero AWS EKS clusters or EC2 worker nodes exist and no ongoing AWS charges remain.
